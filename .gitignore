@@ -37,6 +37,11 @@ nosetests.xml
 .mr.developer.cfg
 .project
 .pydevproject
+.ruff_cache
+.pytest_cache
+.venv
+
+
 zap
 server.py
 sanic_server.py
