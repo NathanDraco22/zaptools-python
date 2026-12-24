@@ -132,3 +132,133 @@ async def _scenario() -> None:
 
 def test_notifications_e2e():
     asyncio.run(_scenario())
+
+
+async def _events_scenario() -> None:
+    client = ZapNotificationClient()
+    await client.connect(f"{NOTIFICATION_WS}?id=e2e-notification-events-client")
+    stream = client.notifications()
+
+    connected = await _next(stream)
+    assert connected.type is NotificationType.STATUS
+    assert connected.status is NotificationStatus.CONNECTED
+
+    await client.subscribe("chat_reply")
+    await client.send("chat", {"text": "hola"}, {"trace": "abc"})
+
+    reply = await _next(stream)
+    assert reply.type is NotificationType.MESSAGE
+    assert reply.channel == "chat_reply"
+    assert reply.payload == {"echo": {"text": "hola"}}
+    assert reply.headers == {"trace": "abc"}
+
+    await client.send("explode", {})
+    error = await _next(stream)
+    assert error.type is NotificationType.STATUS
+    assert error.status is NotificationStatus.ERROR
+    assert "explode" in error.payload
+    assert "boom from explode" in error.payload
+
+    await client.close()
+    disconnected = await _next(stream)
+    assert disconnected.type is NotificationType.STATUS
+    assert disconnected.status is NotificationStatus.DISCONNECTED
+    with pytest.raises(StopAsyncIteration):
+        await stream.__anext__()
+
+
+def test_notification_events_e2e():
+    asyncio.run(_events_scenario())
+
+
+async def _lifecycle_error_scenario() -> None:
+    client = ZapNotificationClient()
+    await client.connect(f"{NOTIFICATION_WS}?id=e2e-notification-lifecycle-error")
+    stream = client.notifications()
+
+    connected = await _next(stream)
+    assert connected.type is NotificationType.STATUS
+    assert connected.status is NotificationStatus.CONNECTED
+
+    error = await _next(stream)
+    assert error.type is NotificationType.STATUS
+    assert error.status is NotificationStatus.ERROR
+    assert "connected" in error.payload
+    assert "boom from connected" in error.payload
+
+    # The connection remains usable after the lifecycle handler failure.
+    await client.subscribe("chat_reply")
+    await client.send("chat", {"text": "hola"})
+    reply = await _next(stream)
+    assert reply.type is NotificationType.MESSAGE
+    assert reply.channel == "chat_reply"
+    assert reply.payload == {"echo": {"text": "hola"}}
+
+    await client.close()
+    disconnected = await _next(stream)
+    assert disconnected.type is NotificationType.STATUS
+    assert disconnected.status is NotificationStatus.DISCONNECTED
+    with pytest.raises(StopAsyncIteration):
+        await stream.__anext__()
+
+
+def test_notification_lifecycle_handler_errors_e2e():
+    asyncio.run(_lifecycle_error_scenario())
+
+
+async def _reconnect_scenario() -> None:
+    client1 = ZapNotificationClient()
+    await client1.connect(f"{NOTIFICATION_WS}?id=e2e-notification-reconnect")
+    stream1 = client1.notifications()
+
+    connected1 = await _next(stream1)
+    assert connected1.type is NotificationType.STATUS
+    assert connected1.status is NotificationStatus.CONNECTED
+
+    await client1.subscribe("orders")
+    await _notify_until_delivered("orders", {"n": 1})
+    message1 = await _next(stream1)
+    assert message1.channel == "orders"
+    assert message1.payload == {"n": 1}
+
+    # A new connection reuses the same id while the old socket is still open.
+    client2 = ZapNotificationClient()
+    await client2.connect(f"{NOTIFICATION_WS}?id=e2e-notification-reconnect")
+    stream2 = client2.notifications()
+
+    connected2 = await _next(stream2)
+    assert connected2.type is NotificationType.STATUS
+    assert connected2.status is NotificationStatus.CONNECTED
+
+    # The new connection does not inherit the old subscriptions.
+    ack = await _trigger_notification("orders", {"n": 2})
+    assert ack["delivered"] == 0
+
+    await client1.close()
+    await stream1.aclose()
+    await asyncio.sleep(0.2)
+
+    # Cleanup of the old socket must not remove the replacement connection.
+    ack = await _trigger_notification("", {"n": 3})
+    assert ack["delivered"] == 1
+    broadcast = await _next(stream2)
+    assert broadcast.type is NotificationType.MESSAGE
+    assert broadcast.channel == ALL_CHANNEL
+    assert broadcast.payload == {"n": 3}
+
+    await client2.subscribe("orders")
+    await _notify_until_delivered("orders", {"n": 4})
+    message2 = await _next(stream2)
+    assert message2.channel == "orders"
+    assert message2.payload == {"n": 4}
+
+    await client2.close()
+    disconnected2 = await _next(stream2)
+    assert disconnected2.type is NotificationType.STATUS
+    assert disconnected2.status is NotificationStatus.DISCONNECTED
+    with pytest.raises(StopAsyncIteration):
+        await stream2.__anext__()
+
+
+def test_notification_reconnect_same_id_e2e():
+    asyncio.run(_reconnect_scenario())

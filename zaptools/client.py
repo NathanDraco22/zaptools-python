@@ -92,7 +92,8 @@ class ZapClient:
 
 
 class ZapNotificationClient:
-    _conn: Any
+    def __init__(self) -> None:
+        self._conn: Any = None
 
     async def connect(self, url: str) -> None:
         self._conn = await connect(url)
@@ -103,6 +104,19 @@ class ZapNotificationClient:
 
     async def unsubscribe(self, channel: str) -> None:
         await self._send_control(UNSUBSCRIBE_EVENT, channel)
+
+    async def send(
+        self,
+        event_name: str,
+        payload: Any,
+        headers: dict[str, Any] | None = None,
+    ) -> None:
+        conn = self._conn
+        if conn is None:
+            raise Exception("ZapNotificationClient is not connected to the server")
+        inner_header = headers if headers is not None else {}
+        event_data = EventData(event_name, payload, inner_header)
+        await conn.send(json.dumps(event_data.to_dict()))
 
     async def notifications(self) -> AsyncGenerator[NotificationEvent, None]:
         conn = self._conn

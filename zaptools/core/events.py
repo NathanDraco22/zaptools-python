@@ -77,8 +77,8 @@ class EventBook:
 
 class EventRegister:
 
-    def __init__(self, event_book: EventBook = EventBook()) -> None:
-        self._event_book = event_book
+    def __init__(self, event_book: EventBook | None = None) -> None:
+        self._event_book = event_book if event_book is not None else EventBook()
 
     def on_event(self, name: str):
         def inner(callback: EventCallback):

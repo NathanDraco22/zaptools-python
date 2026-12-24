@@ -86,7 +86,14 @@ class EventProcessor:
             )
 
     async def start_event_stream(self) -> None:
-        await self.notify_connected()
+        try:
+            await self.notify_connected()
+        except BaseException as e:
+            error = traceback.format_exc()
+            zap_logger.error(
+                f"An error occurred in the 'connected' handler: {str(e)}"
+            )
+            await self.notify_error(event_name="connected", error=error)
 
         try:
             while True:
@@ -98,4 +105,9 @@ class EventProcessor:
             zap_logger.error(f"An error ocurred in the event stream \n {str(e)}")
             await self._connection.close()
 
-        await self.notify_disconnected()
+        try:
+            await self.notify_disconnected()
+        except BaseException as e:
+            zap_logger.error(
+                f"An error occurred in the 'disconnected' handler: {str(e)}"
+            )

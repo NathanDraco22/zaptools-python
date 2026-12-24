@@ -6,6 +6,7 @@ from zaptools.connectors import FastApiConnector, FastApiNotificationConnector
 app: FastAPI = FastAPI()
 reg: EventRegister = EventRegister()
 notifications = NotificationChannel()
+notification_register: EventRegister = EventRegister()
 
 
 @reg.on_event("connected")
@@ -96,11 +97,38 @@ async def notify_event(ctx: EventContext):
     await ctx.connection.send("notify_ack", {"delivered": delivered})
 
 
+@notification_register.on_event("chat")
+async def notification_chat(ctx: EventContext):
+    await notifications.notify(
+        "chat_reply",
+        {"echo": ctx.payload},
+        headers=ctx.headers,
+    )
+
+
+@notification_register.on_event("explode")
+async def notification_explode(ctx: EventContext):
+    raise RuntimeError("boom from explode")
+
+
+@notification_register.on_event("connected")
+async def notification_connected(ctx: EventContext):
+    if ctx.connection.id == "e2e-notification-lifecycle-error":
+        raise RuntimeError("boom from connected")
+
+
+@notification_register.on_event("disconnected")
+async def notification_disconnected(ctx: EventContext):
+    if ctx.connection.id == "e2e-notification-lifecycle-error":
+        raise RuntimeError("boom from disconnected")
+
+
 @app.websocket("/notifications")
 async def notifications_endpoint(ws: WebSocket):
     connector = FastApiNotificationConnector(
         channel=notifications,
         websocket=ws,
         connection_id=ws.query_params.get("id"),
+        register=notification_register,
     )
     await connector.start()

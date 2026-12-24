@@ -38,6 +38,6 @@ class EventBook(Protocol):
 
 
 class IDController(Protocol):
-    _ID_HEADING = "zpt"
+    _ID_HEADING: str = "zpt"
 
     def eval(self, id: str | None = None) -> str: ...

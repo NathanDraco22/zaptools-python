@@ -2,12 +2,38 @@ from typing import Any
 from .core import (
     EventRegister,
     EventCaller,
+    EventContext,
     IDController,
     WebSocketConnection,
     EventProcessor,
 )
 from .adapters import FastApiAdapter, SanicAdapter
-from .notifications import NotificationChannel
+from .notifications import (
+    NotificationChannel,
+    SUBSCRIBE_EVENT,
+    UNSUBSCRIBE_EVENT,
+)
+
+
+class _NotificationEventCaller(EventCaller):
+    def __init__(
+        self,
+        channel: NotificationChannel,
+        register: EventRegister | None = None,
+    ) -> None:
+        super().__init__(channel.event_book)
+        self._user_caller = (
+            EventCaller(register._event_book) if register is not None else None
+        )
+
+    async def trigger_event(self, ctx: EventContext) -> None:
+        if ctx.event_name in (SUBSCRIBE_EVENT, UNSUBSCRIBE_EVENT):
+            await super().trigger_event(ctx)
+            return
+
+        await super().trigger_event(ctx)
+        if self._user_caller is not None:
+            await self._user_caller.trigger_event(ctx)
 
 
 class FastApiConnector:
@@ -83,6 +109,7 @@ class FastApiNotificationConnector:
         channel: NotificationChannel,
         websocket: Any,
         connection_id: str | None = None,
+        register: EventRegister | None = None,
     ):
         """
         Initializes a FastApiNotificationConnector instance.
@@ -91,14 +118,16 @@ class FastApiNotificationConnector:
             channel (NotificationChannel): The notification channel for managing subscriptions and notifications.
             websocket (Any): The websocket connection instance.
             connection_id (str | None, optional): The unique identifier for the connection. Will be generated if not provided.
+            register (EventRegister | None, optional): Optional event register for handling normal events sent over the notification connection.
         """
         self.channel = channel
         self.websocket = websocket
         self._connection_id = connection_id
+        self.register = register
 
     async def start(self) -> None:
         fastapi_adapter = FastApiAdapter(self.websocket)
-        event_caller = EventCaller(self.channel.event_book)
+        event_caller = _NotificationEventCaller(self.channel, self.register)
         id_controller = IDController()
 
         await fastapi_adapter.start_connection()
@@ -120,6 +149,7 @@ class SanicNotificationConnector:
         channel: NotificationChannel,
         websocket: Any,
         connection_id: str | None = None,
+        register: EventRegister | None = None,
     ):
         """
         Initializes a SanicNotificationConnector instance.
@@ -128,14 +158,16 @@ class SanicNotificationConnector:
             channel (NotificationChannel): The notification channel for managing subscriptions and notifications.
             websocket (Any): The websocket connection instance.
             connection_id (str | None, optional): The unique identifier for the connection. Will be generated if not provided.
+            register (EventRegister | None, optional): Optional event register for handling normal events sent over the notification connection.
         """
         self.channel = channel
         self.websocket = websocket
         self._connection_id = connection_id
+        self.register = register
 
     async def start(self) -> None:
         sanic_adapter = SanicAdapter(self.websocket)
-        event_caller = EventCaller(self.channel.event_book)
+        event_caller = _NotificationEventCaller(self.channel, self.register)
         id_controller = IDController()
 
         await sanic_adapter.start_connection()

@@ -109,18 +109,26 @@ class NotificationChannel:
     def event_book(self) -> EventBook:
         return self._event_book
 
-    def add_connection(self, connection: WebSocketConnection) -> None:
-        self._connections[connection.id] = connection
-
-    def remove_connection(self, connection: WebSocketConnection) -> None:
-        self._connections.pop(connection.id, None)
+    def _clear_subscriptions(self, connection_id: str) -> None:
         empty_channels: list[str] = []
         for name, connection_ids in self._channels.items():
-            connection_ids.discard(connection.id)
+            connection_ids.discard(connection_id)
             if not connection_ids:
                 empty_channels.append(name)
         for name in empty_channels:
             self._channels.pop(name, None)
+
+    def add_connection(self, connection: WebSocketConnection) -> None:
+        previous = self._connections.get(connection.id)
+        if previous is not None and previous is not connection:
+            self._clear_subscriptions(connection.id)
+        self._connections[connection.id] = connection
+
+    def remove_connection(self, connection: WebSocketConnection) -> None:
+        if self._connections.get(connection.id) is not connection:
+            return
+        self._connections.pop(connection.id, None)
+        self._clear_subscriptions(connection.id)
 
     def subscribe(
         self, connection: WebSocketConnection, channel: str | None
@@ -128,8 +136,11 @@ class NotificationChannel:
         normalized = normalize_channel(channel)
         if normalized == ALL_CHANNEL:
             return
-        if connection.id not in self._connections:
+        registered = self._connections.get(connection.id)
+        if registered is None:
             self.add_connection(connection)
+        elif registered is not connection:
+            return
         self._channels.setdefault(normalized, set()).add(connection.id)
 
     def unsubscribe(
@@ -137,6 +148,9 @@ class NotificationChannel:
     ) -> None:
         normalized = normalize_channel(channel)
         if normalized == ALL_CHANNEL:
+            return
+        registered = self._connections.get(connection.id)
+        if registered is not None and registered is not connection:
             return
         connection_ids = self._channels.get(normalized)
         if connection_ids is None:

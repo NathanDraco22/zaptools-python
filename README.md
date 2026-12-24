@@ -247,11 +247,20 @@ Zaptools provides a notification channel for server-to-client notifications. Eve
 #### Server (FastAPI)
 ```python
 from fastapi import FastAPI, WebSocket
-from zaptools import NotificationChannel
+from zaptools import EventContext, EventRegister, NotificationChannel
 from zaptools.connectors import FastApiNotificationConnector
 
 app: FastAPI = FastAPI()
 notifications = NotificationChannel()
+register: EventRegister = EventRegister()
+
+@register.on_event("chat")
+async def chat_event(ctx: EventContext):
+    await notifications.notify(
+        "chat_reply",
+        {"echo": ctx.payload},
+        headers=ctx.headers,
+    )
 
 @app.websocket("/notifications")
 async def notifications_endpoint(ws: WebSocket):
@@ -259,6 +268,7 @@ async def notifications_endpoint(ws: WebSocket):
         channel=notifications,
         websocket=ws,
         connection_id=ws.query_params.get("id"),
+        register=register,
     )
     await connector.start()
 
@@ -269,20 +279,32 @@ await notifications.notify("orders", {"order_id": 1})
 await notifications.notify("", {"text": "hello everyone"})
 ```
 
+Passing `register` to the notification connector is optional. When provided, the connector handles normal Zaptools events sent by `ZapNotificationClient` through `register` handlers, while reserved subscription events remain internal. The same `register` parameter is available in `SanicNotificationConnector`.
+
 #### Server (Sanic)
 ```python
 from sanic import Sanic, Request, Websocket
-from zaptools import NotificationChannel
+from zaptools import EventContext, EventRegister, NotificationChannel
 from zaptools.connectors import SanicNotificationConnector
 
 app = Sanic("NotificationsApp")
 notifications = NotificationChannel()
+register: EventRegister = EventRegister()
+
+@register.on_event("chat")
+async def chat_event(ctx: EventContext):
+    await notifications.notify(
+        "chat_reply",
+        {"echo": ctx.payload},
+        headers=ctx.headers,
+    )
 
 @app.websocket("/notifications")
 async def notifications_endpoint(request: Request, ws: Websocket):
     connector = SanicNotificationConnector(
         channel=notifications,
         websocket=ws,
+        register=register,
     )
     await connector.start()
 ```
@@ -295,6 +317,10 @@ from zaptools.client import ZapNotificationClient
 client = ZapNotificationClient()
 await client.connect("ws://localhost:8000/notifications")
 await client.subscribe("orders")
+await client.subscribe("chat_reply")
+
+# Send a normal Zaptools event over the notification connection
+await client.send("chat", {"text": "hola"}, {"trace": "abc"})
 
 async for event in client.notifications():
     if event.type is NotificationType.STATUS:
@@ -305,7 +331,7 @@ async for event in client.notifications():
         print(event.channel, event.payload, event.headers)
 ```
 
-`NotificationEvent` has `type=status` for connection events (`connected`, `error` and `disconnected`) and `type=message` for notifications sent on a channel. The server sends `connected` automatically once the connection is registered and ready to receive subscriptions, `error` if an application event handler fails, and the client emits `disconnected` when the connection closes.
+`NotificationEvent` has `type=status` for connection events (`connected`, `error` and `disconnected`) and `type=message` for notifications sent on a channel. The server sends `connected` automatically once the connection is registered and ready to receive subscriptions, and `error` if an application event handler fails (including `connected` lifecycle handlers and handlers invoked from `client.send(...)`). Failures in `disconnected` handlers are logged by the server because the connection is already closing, so no `error` notification is sent for them. The client emits `disconnected` when the connection closes. `client.send(...)` raises an exception if the client is not connected.
 
 The notification protocol is shared with the Dart implementation (`zaptools_client` / `zaptools_server`), so Python and Dart notification clients and servers are interoperable.
 
