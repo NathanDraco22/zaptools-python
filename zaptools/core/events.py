@@ -63,7 +63,10 @@ class EventContext:
 
 
 class EventBook:
-    event_records: dict[str, Event] = {}
+    event_records: dict[str, Event]
+
+    def __init__(self) -> None:
+        self.event_records = {}
 
     def save_event(self, event: Event) -> None:
         self.event_records[event.name] = event

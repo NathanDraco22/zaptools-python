@@ -21,7 +21,7 @@ class EventProcessor:
     ) -> None:
         self._connection = connection
         self._event_caller = event_caller
-        self._adapter = connection._connection_adapter  # type: ignore
+        self._adapter = connection._connection_adapter
 
     async def notify_connected(self):
         EVENT_NAME = "connected"

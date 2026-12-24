@@ -1,9 +1,11 @@
 from fastapi import FastAPI, WebSocket
-from zaptools import EventRegister, EventContext
-from zaptools.connectors import FastApiConnector
+from typing import Any
+from zaptools import EventRegister, EventContext, NotificationChannel
+from zaptools.connectors import FastApiConnector, FastApiNotificationConnector
 
 app: FastAPI = FastAPI()
 reg: EventRegister = EventRegister()
+notifications = NotificationChannel()
 
 
 @reg.on_event("connected")
@@ -78,3 +80,27 @@ async def empty_header(ctx: EventContext):
 async def websocket_endpoint(ws: WebSocket):
     conn = FastApiConnector(register=reg, websocket=ws)
     await conn.start()
+
+
+@reg.on_event("notify")
+async def notify_event(ctx: EventContext):
+    data: dict[str, Any] = ctx.payload if isinstance(ctx.payload, dict) else {}
+    headers = data.get("headers")
+    if not isinstance(headers, dict):
+        headers = None
+    delivered = await notifications.notify(
+        data.get("channel", ""),
+        data.get("payload"),
+        headers,
+    )
+    await ctx.connection.send("notify_ack", {"delivered": delivered})
+
+
+@app.websocket("/notifications")
+async def notifications_endpoint(ws: WebSocket):
+    connector = FastApiNotificationConnector(
+        channel=notifications,
+        websocket=ws,
+        connection_id=ws.query_params.get("id"),
+    )
+    await connector.start()

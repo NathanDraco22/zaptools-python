@@ -2,6 +2,7 @@
 - __BREAKING CHANGE:__ Minimum supported Python version is now 3.12.
 - __BREAKING CHANGE:__ Updated minimum dependencies: `rich>=15.0.0`, `websockets>=17.4`, `fastapi[standard]>=0.168.4`, `pytest>=9.2.0`.
 - Added CI workflow with tests for Python 3.12, 3.13, 3.14 and 3.15.
+- Added notification channels: `NotificationChannel`, `NotificationEvent`, `FastApiNotificationConnector`, `SanicNotificationConnector` and `ZapNotificationClient`.
 - Fixed websocket test client deprecation warnings.
 
 ## 0.5.2

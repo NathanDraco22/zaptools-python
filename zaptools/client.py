@@ -5,6 +5,14 @@ from typing import Any, AsyncGenerator
 from websockets.asyncio.client import connect
 
 from .core.events import EventData
+from .notifications import (
+    NOTIFICATION_EVENT,
+    SUBSCRIBE_EVENT,
+    UNSUBSCRIBE_EVENT,
+    NotificationEvent,
+    NotificationStatus,
+    NotificationType,
+)
 from .zap_logger import zap_logger
 
 
@@ -81,3 +89,55 @@ class ZapClient:
     async def _update_connection_state(self, state: ZapClientState):
         self._current_state = state
         await self._connection_state_queue.put(state)
+
+
+class ZapNotificationClient:
+    _conn: Any
+
+    async def connect(self, url: str) -> None:
+        self._conn = await connect(url)
+        zap_logger.info_green(f"Connected to notification server at {url}")
+
+    async def subscribe(self, channel: str) -> None:
+        await self._send_control(SUBSCRIBE_EVENT, channel)
+
+    async def unsubscribe(self, channel: str) -> None:
+        await self._send_control(UNSUBSCRIBE_EVENT, channel)
+
+    async def notifications(self) -> AsyncGenerator[NotificationEvent, None]:
+        conn = self._conn
+
+        while True:
+            try:
+                data = await conn.recv()
+            except Exception:
+                zap_logger.warning("Disconnected from notification server")
+                yield NotificationEvent(
+                    type=NotificationType.STATUS,
+                    status=NotificationStatus.DISCONNECTED,
+                )
+                break
+
+            try:
+                json_data: dict[str, Any] = json.loads(data)
+                if json_data.get("eventName") != NOTIFICATION_EVENT:
+                    continue
+                payload = json_data.get("payload")
+                if not isinstance(payload, dict):
+                    raise ValueError("Notification payload must be an object")
+                notification = NotificationEvent.from_dict(payload)
+            except Exception:
+                zap_logger.error("Error parsing notification from server")
+                continue
+
+            yield notification
+
+    async def close(self) -> None:
+        await self._conn.close()
+
+    async def _send_control(self, event_name: str, channel: str) -> None:
+        payload = {
+            "eventName": event_name,
+            "payload": {"channel": channel},
+        }
+        await self._conn.send(json.dumps(payload))

@@ -240,4 +240,49 @@ async def websocket_endpoint(ws: WebSocket):
 
 ```
 
+### Notification Channel
+
+Zaptools provides a notification channel for server-to-client notifications. Every connection receives notifications sent to `"*all*"` (or an empty channel name). Connections can subscribe to multiple named channels.
+
+#### Server
+```python
+from fastapi import FastAPI, WebSocket
+from zaptools import NotificationChannel
+from zaptools.connectors import FastApiNotificationConnector
+
+app: FastAPI = FastAPI()
+notifications = NotificationChannel()
+
+@app.websocket("/notifications")
+async def notifications_endpoint(ws: WebSocket):
+    connector = FastApiNotificationConnector(
+        channel=notifications,
+        websocket=ws,
+        connection_id=ws.query_params.get("id"),
+    )
+    await connector.start()
+
+# Send a notification to a concrete channel
+await notifications.notify("orders", {"order_id": 1})
+
+# Send a notification to all connections ("*all*")
+await notifications.notify("", {"text": "hello everyone"})
+```
+
+#### Client
+```python
+from zaptools.client import ZapNotificationClient
+from zaptools import NotificationType
+
+client = ZapNotificationClient()
+await client.connect("ws://localhost:8000/notifications")
+await client.subscribe("orders")
+
+async for event in client.notifications():
+    if event.type is NotificationType.MESSAGE:
+        print(event.channel, event.payload)
+```
+
+`NotificationEvent` has `type=status` for connection events (`connected`, `error` and `disconnected`) and `type=message` for notifications sent on a channel.
+
 ## Contributions are wellcome

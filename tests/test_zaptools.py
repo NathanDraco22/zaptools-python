@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 from websockets.sync.client import connect, ClientConnection
@@ -8,7 +8,9 @@ SERVER_DOMAIN = "ws://localhost:8000/"
 
 
 @contextmanager
-def _init_settings(check_on_connected: bool = True) -> Iterator[ClientConnection]:
+def _init_settings(
+    check_on_connected: bool = True,
+) -> Generator[ClientConnection, None, None]:
     with connect(SERVER_DOMAIN) as ws_client:
         if check_on_connected:
             ws_client.recv()
