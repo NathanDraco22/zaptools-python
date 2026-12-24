@@ -242,9 +242,9 @@ async def websocket_endpoint(ws: WebSocket):
 
 ### Notification Channel
 
-Zaptools provides a notification channel for server-to-client notifications. Every connection receives notifications sent to `"*all*"` (or an empty channel name). Connections can subscribe to multiple named channels.
+Zaptools provides a notification channel for server-to-client notifications. Every connection receives notifications sent to `"*all*"` (or an empty channel name). Connections can subscribe to multiple named channels, which are created dynamically when a connection subscribes to them. Notification handlers live in an internal event book, isolated from the application's `EventRegister`.
 
-#### Server
+#### Server (FastAPI)
 ```python
 from fastapi import FastAPI, WebSocket
 from zaptools import NotificationChannel
@@ -269,20 +269,44 @@ await notifications.notify("orders", {"order_id": 1})
 await notifications.notify("", {"text": "hello everyone"})
 ```
 
+#### Server (Sanic)
+```python
+from sanic import Sanic, Request, Websocket
+from zaptools import NotificationChannel
+from zaptools.connectors import SanicNotificationConnector
+
+app = Sanic("NotificationsApp")
+notifications = NotificationChannel()
+
+@app.websocket("/notifications")
+async def notifications_endpoint(request: Request, ws: Websocket):
+    connector = SanicNotificationConnector(
+        channel=notifications,
+        websocket=ws,
+    )
+    await connector.start()
+```
+
 #### Client
 ```python
+from zaptools import NotificationStatus, NotificationType
 from zaptools.client import ZapNotificationClient
-from zaptools import NotificationType
 
 client = ZapNotificationClient()
 await client.connect("ws://localhost:8000/notifications")
 await client.subscribe("orders")
 
 async for event in client.notifications():
-    if event.type is NotificationType.MESSAGE:
-        print(event.channel, event.payload)
+    if event.type is NotificationType.STATUS:
+        if event.status is NotificationStatus.DISCONNECTED:
+            break
+        print(event.status)  # connected or error
+    elif event.type is NotificationType.MESSAGE:
+        print(event.channel, event.payload, event.headers)
 ```
 
-`NotificationEvent` has `type=status` for connection events (`connected`, `error` and `disconnected`) and `type=message` for notifications sent on a channel.
+`NotificationEvent` has `type=status` for connection events (`connected`, `error` and `disconnected`) and `type=message` for notifications sent on a channel. The server sends `connected` automatically once the connection is registered and ready to receive subscriptions, `error` if an application event handler fails, and the client emits `disconnected` when the connection closes.
+
+The notification protocol is shared with the Dart implementation (`zaptools_client` / `zaptools_server`), so Python and Dart notification clients and servers are interoperable.
 
 ## Contributions are wellcome
